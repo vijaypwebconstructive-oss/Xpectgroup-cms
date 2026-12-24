@@ -1,30 +1,84 @@
-# Dependencies
-node_modules/
-**/node_modules/
+# ==========================================================
+# Xpect Group CMS — backend (Node/Express) + xpect-portal
+# (React/Vite + Capacitor). Applies to every folder.
+# ==========================================================
 
-# Build outputs
+# ---------- Dependencies ----------
+node_modules/
+.pnp
+.pnp.js
+.yarn/
+
+# ---------- Environment & secrets (NEVER commit) ----------
+.env
+.env.*
+!.env.example
+**/env.js
+*.pem
+*.key
+*.p12
+*.keystore
+*.jks
+keystore.properties
+google-services.json
+GoogleService-Info.plist
+serviceAccount*.json
+credentials*.json
+
+# ---------- Uploaded files (staff documents, payslips) ----------
+# Personal data: keep it out of Git. The folders stay (via .gitkeep)
+# because the server writes into them.
+backend/uploads/**
+!backend/uploads/
+!backend/uploads/.gitkeep
+!backend/uploads/documents/
+!backend/uploads/documents/.gitkeep
+!backend/uploads/salary-slips/
+!backend/uploads/salary-slips/.gitkeep
+
+# ---------- Build output ----------
 dist/
 build/
-**/dist/
-**/build/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+.cache/
+coverage/
 
-# Environment files
-.env
-.env.local
-.env.*.local
-**/env.js
+# ---------- Mobile (Capacitor) ----------
+# android/ and ios/ have their own .gitignore for native build files
+*.apk
+*.aab
+*.ipa
 
-# Logs
+# ---------- Logs & debug files ----------
+logs/
 *.log
 npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+bugreport-*.zip
 
-# OS files
+# ---------- OS files ----------
 .DS_Store
 Thumbs.db
+desktop.ini
+ehthumbs.db
 
-# Editor
-.vscode/
+# ---------- Editors & tools ----------
+.vscode/*
+!.vscode/extensions.json
 .idea/
+*.swp
+*.swo
+*.sublime-workspace
+.claude/settings.local.json
 
-# Vite cache
-**/.vite/
+# ---------- Temporary files ----------
+tmp/
+temp/
+*.tmp
+*.bak
+Untitled
+Untitled*

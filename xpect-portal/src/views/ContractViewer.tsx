@@ -1,5 +1,12 @@
 import { Document, Page, pdfjs } from "react-pdf";
 import { useState, useRef, useEffect, forwardRef } from "react";
+import {
+  PREVIEW_WIDTH,
+  isFieldOnPage,
+  layoutField,
+  type OverlayField,
+} from "../utils/contractLayout";
+import { buildContractData } from "../utils/contractData";
 
 import "react-pdf/dist/Page/TextLayer.css";
 import "react-pdf/dist/Page/AnnotationLayer.css";
@@ -11,7 +18,7 @@ interface Props {
   invitation: any;
   personalDetails: any;
   employeeSignature: string | null;
-  overlayFields: any[];
+  overlayFields: OverlayField[];
 }
 
 const ContractViewer = forwardRef<HTMLDivElement, Props>(
@@ -49,105 +56,19 @@ const ContractViewer = forwardRef<HTMLDivElement, Props>(
       };
     }, []);
 
-    /*
-     * ---------------------------------------------
-     * OVERLAY DATA
-     * ---------------------------------------------
-     */
-
-    const overlayData = {
-      employeeName: personalDetails?.name || "",
-
-      employeeAddress: personalDetails?.address || "",
-
-      contractDate: new Date().toLocaleDateString(),
-
-      salary:
-        invitation?.salaryAmount && invitation?.salaryType
-          ? `${invitation.salaryType} / £${invitation.salaryAmount}`
-          : "",
-
-      Ownername: invitation?.senderName || "",
-
-      designation: invitation?.senderDesignation || "",
-
-      ownerDate: new Date().toLocaleDateString(),
-
-      employeeDate: new Date().toLocaleDateString(),
-
+    // Same values and layout as the generated PDF
+    const overlayData: Record<string, any> = buildContractData({
+      personalDetails,
+      invitation,
       employeeSignature,
+    });
 
-      ownerSignature: null,
-    };
-
-    /*
-     * ---------------------------------------------
-     * GET OVERLAY VALUE
-     * ---------------------------------------------
-     */
-
-    function getFieldValue(id: string) {
-      const value = overlayData[id as keyof typeof overlayData];
-
-      if (!value) {
-        return null;
-      }
-
-      /*
-       * Signature fields
-       */
-
-      if (id === "employeeSignature" || id === "ownerSignature") {
-        return (
-          <img
-            src={value as string}
-            alt={id}
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "contain",
-              display: "block",
-            }}
-          />
-        );
-      }
-
-      return value;
-    }
-
-    /*
-     * ---------------------------------------------
-     * PDF COORDINATE SYSTEM
-     * ---------------------------------------------
-     *
-     * All your overlay coordinates are based
-     * on an 850px wide PDF.
-     */
-
-    const ORIGINAL_PDF_WIDTH = 850;
-
-    const scale = pdfWidth / ORIGINAL_PDF_WIDTH;
-
-    /*
-     * ---------------------------------------------
-     * GLOBAL EMPLOYEE SIGNATURE
-     * ---------------------------------------------
-     *
-     * This signature will appear on EVERY PAGE.
-     *
-     * Coordinates are based on 850px PDF width.
-     */
-
-    const signaturePosition = {
-      width: 120,
-      height: 50,
-
-      // Distance from left
-      right: 40,
-
-      // Distance from bottom
-      bottom: 35,
-    };
+    // Real page sizes in PDF points (A4 until a page reports its size)
+    const [pageSizes, setPageSizes] = useState<
+      Record<number, { width: number; height: number }>
+    >({});
+    const getPageSize = (pageNumber: number) =>
+      pageSizes[pageNumber] ?? { width: 595.28, height: 841.89 };
 
     /*
      * ---------------------------------------------
@@ -185,9 +106,10 @@ const ContractViewer = forwardRef<HTMLDivElement, Props>(
              * Only fields belonging to this page
              */
 
-            const pageFields = overlayFields.filter(
-              (field) => field.page === pageNumber,
+            const pageFields = overlayFields.filter((field) =>
+              isFieldOnPage(field, pageNumber),
             );
+            const pageSize = getPageSize(pageNumber);
 
             return (
               <div
@@ -201,87 +123,59 @@ const ContractViewer = forwardRef<HTMLDivElement, Props>(
                       PDF PAGE
                      --------------------------------- */}
 
-                <Page pageNumber={pageNumber} width={pdfWidth} />
+                <Page
+                  pageNumber={pageNumber}
+                  width={pdfWidth}
+                  onLoadSuccess={(page) => {
+                    const [, , width, height] = page.view;
+                    if (pageSizes[pageNumber]?.width !== width) {
+                      setPageSizes((prev) => ({
+                        ...prev,
+                        [pageNumber]: { width, height },
+                      }));
+                    }
+                  }}
+                />
 
                 {/* ---------------------------------
-                      DOCUMENT-SPECIFIC OVERLAYS
+                      OVERLAYS (same layout as the PDF)
                      --------------------------------- */}
 
-                {pageFields.map((field) => {
-                  const fieldValue = getFieldValue(field.id);
-
-                  if (!fieldValue) {
-                    return null;
-                  }
-
-                  return (
-                    <div
-                      key={`${field.id}-${field.page}-${field.x}-${field.y}`}
-                      className="absolute text-black"
-                      style={{
-                        left: `${field.x * scale}px`,
-
-                        top: `${field.y * scale}px`,
-
-                        width: field.width
-                          ? `${field.width * scale}px`
-                          : "auto",
-
-                        height: field.height
-                          ? `${field.height * scale}px`
-                          : "auto",
-
-                        fontSize: `${14 * scale}px`,
-
-                        lineHeight: 1.2,
-
-                        pointerEvents: "none",
-
-                        whiteSpace: "pre-wrap",
-
-                        fontWeight: 500,
-
-                        overflow: "hidden",
-
-                        zIndex: 10,
-                      }}
-                    >
-                      {fieldValue}
-                    </div>
-                  );
-                })}
-
-                {/* ---------------------------------
-                      EMPLOYEE SIGNATURE
-                      EVERY PAGE
-                     --------------------------------- */}
-
-                {employeeSignature && (
-                  <div
-                    className="absolute"
-                    style={{
-                      right: `${signaturePosition.right * scale}px`,
-                      bottom: `${signaturePosition.bottom * scale}px`,
-
-                      width: `${signaturePosition.width * scale}px`,
-                      height: `${signaturePosition.height * scale}px`,
-
-                      pointerEvents: "none",
-                      zIndex: 20,
-                    }}
-                  >
-                    <img
-                      src={employeeSignature}
-                      alt="Employee Signature"
-                      style={{
-                        width: "100%",
-                        height: "100%",
-                        objectFit: "contain",
-                        display: "block",
-                      }}
-                    />
-                  </div>
-                )}
+                <svg
+                  className="absolute left-0 top-0"
+                  width={pdfWidth}
+                  height={(pdfWidth * pageSize.height) / pageSize.width}
+                  viewBox={`0 0 ${PREVIEW_WIDTH} ${(PREVIEW_WIDTH * pageSize.height) / pageSize.width}`}
+                  style={{ pointerEvents: "none", zIndex: 10 }}
+                >
+                  {pageFields.flatMap((field, fieldIndex) =>
+                    layoutField(field, overlayData[field.id], pageSize.width).map(
+                      (item, itemIndex) =>
+                        item.kind === "text" ? (
+                          <text
+                            key={`${fieldIndex}-${itemIndex}`}
+                            x={item.x}
+                            y={item.baseline}
+                            fontSize={item.fontSize}
+                            fontFamily="Helvetica, Arial, sans-serif"
+                            fill="#000"
+                          >
+                            {item.text}
+                          </text>
+                        ) : (
+                          <image
+                            key={`${fieldIndex}-${itemIndex}`}
+                            href={item.src}
+                            x={item.x}
+                            y={item.y}
+                            width={item.width}
+                            height={item.height}
+                            preserveAspectRatio="xMidYMid meet"
+                          />
+                        ),
+                    ),
+                  )}
+                </svg>
               </div>
             );
           })}

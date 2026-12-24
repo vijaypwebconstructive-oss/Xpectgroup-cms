@@ -1,6 +1,17 @@
+# Main rules are in the root .gitignore; these are kept for safety
+# in case the backend folder is ever deployed on its own.
 node_modules/
 .env
+.env.*
+!.env.example
 *.log
 .DS_Store
 dist/
 build/
+uploads/**
+!uploads/
+!uploads/.gitkeep
+!uploads/documents/
+!uploads/documents/.gitkeep
+!uploads/salary-slips/
+!uploads/salary-slips/.gitkeep

@@ -121,6 +121,19 @@ export const api = {
       }),
   },
 
+  files: {
+    // Upload one onboarding document; returns its stored URL path
+    uploadOnboarding: (file: File, inviteToken: string) => {
+      const formData = new FormData();
+      formData.append("inviteToken", inviteToken);
+      formData.append("file", file);
+      return fetchWithErrorHandling<{ url: string }>(
+        `${API_BASE_URL}/files/onboarding`,
+        { method: "POST", body: formData },
+      );
+    },
+  },
+
   auth: {
     checkUsername: (username: string) =>
       fetchWithErrorHandling(`${API_BASE_URL}/auth/check-username`, {

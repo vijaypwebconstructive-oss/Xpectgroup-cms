@@ -2,7 +2,11 @@ import { useState, useRef } from "react";
 import ContractViewer from "./ContractViewer";
 import SignatureModal from "../components/SignatureModal";
 import { generateContract } from "./generateContract";
-import { overlayFields as contractOverlayFields } from "../utils/overlayFields";
+import {
+  overlayFields as contractOverlayFields,
+  CONTRACT_PDF_URL,
+} from "../utils/overlayFields";
+import { buildContractData } from "../utils/contractData";
 import { ethicsOverlayFields } from "../utils/ethicsOverlayFields";
 import { downloadGeneratedContract } from "./downloadGeneratedContract";
 
@@ -73,33 +77,12 @@ const EmploymentContractStep = ({
 
   // console.log("ethicsOverlayFields", ethicsOverlayFields);
 
-  const overlayData = {
-    employeeName: personalDetails?.name || "",
-
-    employeeAddress: personalDetails?.address || "",
-
-    contractDate: new Date().toLocaleDateString(),
-
-    salary:
-      invitation?.salaryAmount && invitation?.salaryType
-        ? `${invitation.salaryType} / £${invitation.salaryAmount}`
-        : "",
-
-    Ownername: invitation?.senderName || "",
-
-    designation: invitation?.senderDesignation || "",
-
-    ownerDate: new Date().toLocaleDateString(),
-
-    employeeDate: new Date().toLocaleDateString(),
-
-    /*
-     * SAME SIGNATURE IS USED FOR BOTH DOCUMENTS
-     */
+  const overlayData = buildContractData({
+    personalDetails,
+    invitation,
     employeeSignature,
+  });
 
-    ownerSignature: null,
-  };
 
   /*
    * ============================================================
@@ -108,7 +91,7 @@ const EmploymentContractStep = ({
    */
 
   const activePdf =
-    activeDocument === "contract" ? "/contract.pdf" : "/EmployeeEthics.pdf";
+    activeDocument === "contract" ? CONTRACT_PDF_URL : "/EmployeeEthics.pdf";
 
   const activeOverlayFields =
     activeDocument === "contract" ? contractOverlayFields : ethicsOverlayFields;
@@ -141,7 +124,7 @@ const EmploymentContractStep = ({
 
       const fileName =
         activeDocument === "contract"
-          ? "EmploymentContract.pdf"
+          ? "ContractorServicesAgreement.pdf"
           : "EmployeeEthics.pdf";
 
       downloadGeneratedContract(pdfBytes, fileName);

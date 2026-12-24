@@ -1,150 +1,94 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFImage, StandardFonts, rgb } from "pdf-lib";
+import {
+  PREVIEW_WIDTH,
+  isFieldOnPage,
+  layoutField,
+  type OverlayField,
+} from "../utils/contractLayout";
 
 interface GenerateContractProps {
   pdfUrl: string;
-  overlayFields: any[];
+  overlayFields: OverlayField[];
   overlayData: Record<string, any>;
-  previewWidth: number;
+  /** Kept for existing callers; coordinates are always 850px based */
+  previewWidth?: number;
 }
 
+/**
+ * Fill a PDF template with the overlay data and return the new PDF bytes.
+ * Field positions come from the overlay field files (see contractLayout.ts).
+ */
 export async function generateContract({
   pdfUrl,
   overlayFields,
   overlayData,
-  previewWidth,
-}: GenerateContractProps) {
-  // Load original PDF
-  const existingPdfBytes = await fetch(pdfUrl).then((res) => res.arrayBuffer());
+}: GenerateContractProps): Promise<Uint8Array> {
+  const templateBytes = await fetch(pdfUrl).then((res) => {
+    if (!res.ok) throw new Error(`Could not load ${pdfUrl} (${res.status})`);
+    return res.arrayBuffer();
+  });
 
-  const PDF_Y_OFFSET = 10;
-
-  const pdfDoc = await PDFDocument.load(existingPdfBytes);
-
-  // Built-in font
+  const pdfDoc = await PDFDocument.load(templateBytes);
   const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  // Each signature image is embedded once and reused on every page
+  const images = new Map<string, PDFImage>();
+  const getImage = async (src: string) => {
+    if (!images.has(src)) {
+      if (src.startsWith("data:image/png")) {
+        images.set(src, await pdfDoc.embedPng(src));
+      } else if (src.startsWith("data:image/jpeg") || src.startsWith("data:image/jpg")) {
+        images.set(src, await pdfDoc.embedJpg(src));
+      } else {
+        throw new Error("Signature must be a PNG or JPEG image");
+      }
+    }
+    return images.get(src)!;
+  };
 
   const pages = pdfDoc.getPages();
 
-  let employeeSignatureImage = null;
+  for (const [index, page] of pages.entries()) {
+    const pageNumber = index + 1;
+    const pageWidth = page.getWidth();
+    const pageHeight = page.getHeight();
+    const ptPerPx = pageWidth / PREVIEW_WIDTH;
 
-  const signature = overlayData.employeeSignature;
+    for (const field of overlayFields) {
+      if (!isFieldOnPage(field, pageNumber)) continue;
 
-  if (signature) {
-    if (signature.startsWith("data:image/png")) {
-      employeeSignatureImage = await pdfDoc.embedPng(signature);
-    } else if (signature.startsWith("data:image/jpeg")) {
-      employeeSignatureImage = await pdfDoc.embedJpg(signature);
-    } else {
-      console.error("Unsupported signature format");
-    }
-  }
-  // ===============================================
-  // DEBUG ONLY - Employee Name (Page 3)
-  // ===============================================
+      for (const item of layoutField(field, overlayData[field.id], pageWidth)) {
+        if (item.kind === "text") {
+          page.drawText(item.text, {
+            x: item.x * ptPerPx,
+            y: pageHeight - item.baseline * ptPerPx,
+            size: item.fontSize * ptPerPx,
+            font,
+            color: rgb(0, 0, 0),
+          });
+          continue;
+        }
 
-  for (const field of overlayFields) {
-    const page = pages[field.page - 1];
+        // Image: fit inside the box, keep its shape, centre it
+        // (same as object-fit: contain in the preview)
+        const image = await getImage(item.src);
+        const boxWidth = item.width * ptPerPx;
+        const boxHeight = item.height * ptPerPx;
+        const fit = Math.min(boxWidth / image.width, boxHeight / image.height);
+        const width = image.width * fit;
+        const height = image.height * fit;
+        const boxLeft = item.x * ptPerPx;
+        const boxBottom = pageHeight - (item.y + item.height) * ptPerPx;
 
-    if (!page) continue;
-
-    const value = overlayData[field.id];
-
-    if (!value) continue;
-
-    const pdfWidth = page.getWidth();
-    const pdfHeight = page.getHeight();
-
-    const scale = pdfWidth / previewWidth;
-
-    let x = field.x * scale;
-    let y = pdfHeight - field.y * scale;
-
-    const fontSize = 14 * scale;
-
-    console.log(overlayData.employeeSignature);
-
-    if (field.id === "employeeSignature") {
-      if (field.id === "employeeSignature") {
-        if (!employeeSignatureImage) continue;
-
-        page.drawImage(employeeSignatureImage, {
-          x,
-          y: y - 10,
-          width: (field.width ?? 100) * scale,
-          height: (field.height ?? 40) * scale,
+        page.drawImage(image, {
+          x: boxLeft + (boxWidth - width) / 2,
+          y: boxBottom + (boxHeight - height) / 2,
+          width,
+          height,
         });
-
-        continue;
       }
-      if (!value) continue;
-
-      // Base64 signature
-      let image;
-
-      if (value.startsWith("data:image/png")) {
-        image = await pdfDoc.embedPng(value);
-      } else {
-        console.error("Unsupported image format");
-        continue;
-      }
-
-      page.drawImage(image, {
-        x,
-        y: y - 10,
-        width: (field.width ?? 100) * scale,
-        height: (field.height ?? 50) * scale,
-      });
-
-      continue;
-    }
-
-    page.drawText(String(value), {
-      x,
-      y: y - 10, // Your calibrated Y adjustment
-      size: fontSize,
-      font,
-      color: rgb(0, 0, 0),
-    });
-  }
-
-  if (employeeSignatureImage) {
-    for (const page of pages) {
-      const pdfWidth = page.getWidth();
-
-      const scale = pdfWidth / previewWidth;
-
-      const signatureWidth = 90 * scale;
-      const signatureHeight = 35 * scale;
-
-      const marginRight = 25 * scale;
-      const marginBottom = 20 * scale;
-
-      page.drawImage(employeeSignatureImage, {
-        x: pdfWidth - signatureWidth - marginRight,
-        y: marginBottom,
-        width: signatureWidth,
-        height: signatureHeight,
-      });
     }
   }
 
-  const pdfBytes = await pdfDoc.save();
-
-  //   const blob = new Blob([pdfBytes], {
-  //     type: "application/pdf",
-  //   });
-
-  //   const url = URL.createObjectURL(blob);
-
-  //   const a = document.createElement("a");
-
-  //   a.href = url;
-
-  //   a.download = "EmploymentContract.pdf";
-
-  //   a.click();
-
-  //   URL.revokeObjectURL(url);
-
-  return pdfBytes;
+  return pdfDoc.save();
 }

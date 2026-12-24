@@ -13,9 +13,23 @@ import api from "../services/api";
 import { clearEmployeeSession } from "../utils/auth";
 import EmploymentContractStep from "./EmploymentContractStep";
 import { generateContract } from "./generateContract";
-import { overlayFields as contractOverlayFields } from "../utils/overlayFields";
+import {
+  overlayFields as contractOverlayFields,
+  CONTRACT_PDF_URL,
+} from "../utils/overlayFields";
+import { buildContractData } from "../utils/contractData";
 import { ethicsOverlayFields } from "../utils/ethicsOverlayFields";
 import LinkExpiredPopup from "../components/LinkExpiredPopup";
+import { compressImage, readAsDataUrl } from "../utils/imageCompression";
+
+// Largest file the server accepts for one onboarding document
+const MAX_UPLOAD_SIZE = 10 * 1024 * 1024; // 10MB
+const ALLOWED_UPLOAD_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+];
 
 // National Insurance number: stored as "QQ123456C" (no spaces, uppercase)
 const normalizeNiNumber = (value: string) =>
@@ -1024,8 +1038,10 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     return <LinkExpiredPopup />;
   }
 
-  const handlePhotoUpload = (file: File | null) => {
+  const handlePhotoUpload = async (file: File | null) => {
     if (file) {
+      // Shrink phone photos; the photo is stored with the staff record
+      file = await compressImage(file, { maxDimension: 800 });
       // Validate file type
       if (!file.type.startsWith("image/")) {
         setValidationErrors((prev) => ({
@@ -1046,17 +1062,14 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       setValidationErrors((prev) => ({ ...prev, passportPhoto: "" }));
       setPassportPhotoFile(file);
       // Convert to base64 for storage
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setPassportPhoto(reader.result as string);
-      };
-      reader.onerror = () => {
+      try {
+        setPassportPhoto(await readAsDataUrl(file));
+      } catch {
         setValidationErrors((prev) => ({
           ...prev,
           passportPhoto: "Error reading file. Please try again.",
         }));
-      };
-      reader.readAsDataURL(file);
+      }
     } else {
       // Clear photo and file when null is passed
       setPassportPhoto(null);
@@ -1064,7 +1077,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
     }
   };
 
-  const handleFileUpload = (
+  const handleFileUpload = async (
     type:
       | "shareCodeScreenshot"
       | "passport"
@@ -1077,9 +1090,22 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       | "salarySlip",
     file: File | null,
   ) => {
-    if (file) {
-      setUploadedFiles((prev) => ({ ...prev, [type]: file }));
+    if (!file) return;
+
+    const compressed = await compressImage(file);
+
+    if (!ALLOWED_UPLOAD_TYPES.includes(compressed.type)) {
+      alert("Please upload a PDF, JPG or PNG file.");
+      return;
     }
+    if (compressed.size > MAX_UPLOAD_SIZE) {
+      alert(
+        `"${file.name}" is too large (${(compressed.size / 1024 / 1024).toFixed(1)} MB). Maximum size is 10 MB.`,
+      );
+      return;
+    }
+
+    setUploadedFiles((prev) => ({ ...prev, [type]: compressed }));
   };
 
   const removeUploadedFile = (
@@ -1187,7 +1213,11 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       uploadDate: new Date().toISOString().split("T")[0],
       status,
       fileName: file.name,
-      fileUrl: await fileToBase64(file),
+      // Files are stored separately and the record keeps only a link,
+      // because one MongoDB record cannot exceed 16 MB
+      fileUrl: inviteToken
+        ? (await api.files.uploadOnboarding(file, inviteToken)).url
+        : await fileToBase64(file),
     };
   };
 
@@ -1256,36 +1286,19 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
     // Wait for all files to be processed
 
-    const overlayData = {
-      employeeName: personalDetails.name,
-      employeeAddress: personalDetails.address,
-
-      contractDate: new Date().toLocaleDateString(),
-
-      salary:
-        invitation?.salaryAmount && invitation?.salaryType
-          ? `£${invitation.salaryAmount} / ${invitation.salaryType}`
-          : "",
-
-      Ownername: invitation?.senderName || "",
-
-      designation: invitation?.senderDesignation || "",
-
-      ownerDate: new Date().toLocaleDateString(),
-
-      employeeDate: new Date().toLocaleDateString(),
-
+    const overlayData = buildContractData({
+      personalDetails,
+      invitation,
       employeeSignature,
+    });
 
-      ownerSignature: null,
-    };
 
     // ============================================================
     // 1. GENERATE SIGNED EMPLOYMENT CONTRACT
     // ============================================================
 
     const contractPdfBytes = await generateContract({
-      pdfUrl: "/contract.pdf",
+      pdfUrl: CONTRACT_PDF_URL,
       overlayFields: contractOverlayFields,
       overlayData,
       previewWidth: 850,
@@ -1295,7 +1308,7 @@ const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
       type: "application/pdf",
     });
 
-    const contractFile = new File([contractBlob], "EmploymentContract.pdf", {
+    const contractFile = new File([contractBlob], "ContractorServicesAgreement.pdf", {
       type: "application/pdf",
     });
 
